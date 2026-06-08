@@ -442,50 +442,48 @@ def verify_receipt(carry: Path, task_id: str) -> tuple[bool, str]:
     return True, "clean"
 
 
-def recent_events(tdir: Path, limit: int = 20) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    events = tdir / "events.jsonl"
-    if not events.exists():
-        return rows
-    with events.open("r", encoding="utf-8") as handle:
-        for line in handle:
-            try:
-                rows.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
-    return rows[-limit:]
+CHECKPOINT_REVIEW_FILES = ("PROJECT.md", "STATE.md", "TASK.md", "FINDINGS.md", "PROGRESS.md", "HANDOFF.md")
+CHECKPOINT_REVIEW_RE = re.compile(
+    r"^- (PROJECT\.md|STATE\.md|TASK\.md|FINDINGS\.md|PROGRESS\.md|HANDOFF\.md): "
+    r"(updated|no-change) - (\S.*)$"
+)
+CHECKPOINT_REVIEW_STATUS_RE = re.compile(
+    r"^- (PROJECT\.md|STATE\.md|TASK\.md|FINDINGS\.md|PROGRESS\.md|HANDOFF\.md): "
+    r"([^ ]+)"
+)
 
 
-def append_checkpoint_summary(carry: Path, task_id: str) -> None:
-    tdir = task_dir(carry, task_id)
-    events = recent_events(tdir)
-    summary_lines = []
-    for event in events[-10:]:
-        if event.get("kind") == "file_write":
-            summary_lines.append(f"- seq {event['seq']}: {event.get('tool')} changed {event.get('target')}")
-        elif event.get("kind") == "bash":
-            marker = "important" if event.get("important") else "minor"
-            summary_lines.append(f"- seq {event['seq']}: {marker} bash `{event.get('command')}`")
-    if not summary_lines:
-        summary_lines.append("- No hook events recorded since the last checkpoint.")
-    stamp = now_iso()
-    with (tdir / "PROGRESS.md").open("a", encoding="utf-8") as handle:
-        handle.write(f"\n## Checkpoint {stamp}\n")
-        handle.write("\n".join(summary_lines) + "\n")
-    handoff = tdir / "HANDOFF.md"
-    content = handoff.read_text(encoding="utf-8") if handoff.exists() else ""
-    if "## Recent Checkpoint" in content:
-        content = re.sub(r"\n## Recent Checkpoint\n.*?(?=\n## |\Z)", "", content, flags=re.S)
-    index = f"""
-
-## Recent Checkpoint
-- Sealed at: {stamp}
-- Latest event: {last_event_seq(tdir)}
-- Recent changes:
-{chr(10).join(summary_lines[:8])}
-"""
-    content = content.rstrip() + index
-    handoff.write_text(content.strip() + "\n", encoding="utf-8")
+def validate_checkpoint_review(tdir: Path) -> tuple[bool, str]:
+    """Check the last PROGRESS.md Checkpoint Review block for required file rows."""
+    progress = tdir / "PROGRESS.md"
+    if not progress.exists():
+        return False, "PROGRESS.md does not exist"
+    text = progress.read_text(encoding="utf-8")
+    marker = "## Checkpoint Review"
+    if marker not in text:
+        return False, "PROGRESS.md is missing a Checkpoint Review block"
+    last_section = text.rsplit(marker, 1)[1]
+    found: dict[str, str] = {}
+    for raw_line in last_section.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("## "):
+            break
+        match = CHECKPOINT_REVIEW_RE.match(line)
+        if match:
+            found[match.group(1)] = match.group(2)
+            continue
+        status_match = CHECKPOINT_REVIEW_STATUS_RE.match(line)
+        if status_match:
+            return False, (
+                f"{status_match.group(1)} has invalid or incomplete review entry; "
+                "use '<file>: updated|no-change - reason'"
+            )
+    missing = [name for name in CHECKPOINT_REVIEW_FILES if name not in found]
+    if missing:
+        return False, f"Checkpoint Review is missing entries for: {', '.join(missing)}"
+    return True, "valid"
 
 
 def command_start(args: argparse.Namespace) -> int:
@@ -579,21 +577,28 @@ def command_checkpoint(args: argparse.Namespace) -> int:
         print("No active task selected. Run /carry-resume <task-id> first.")
         return 1
     tdir = task_dir(carry, task_id)
-    append_checkpoint_summary(carry, task_id)
-    handoff_size = (tdir / "HANDOFF.md").stat().st_size
+    # Validate HANDOFF.md size
+    handoff = tdir / "HANDOFF.md"
+    handoff_size = handoff.stat().st_size if handoff.exists() else 0
     if handoff_size > HANDOFF_LIMIT:
         print(f"Checkpoint failed: HANDOFF.md is {handoff_size} bytes; limit is {HANDOFF_LIMIT}.")
-        print("Compress HANDOFF.md to the minimum necessary context, then rerun /carry-checkpoint.")
-        print("Markers (.dirty.json, .compact-retry) preserved — Stop will keep blocking; PreCompact will block once before deadlock fallback.")
+        print("Compress HANDOFF.md to only resumption-essential content, then rerun /carry-checkpoint.")
         return 1
+    # Validate Checkpoint Review in PROGRESS.md
+    review_ok, review_reason = validate_checkpoint_review(tdir)
+    if not review_ok:
+        print(f"Checkpoint failed: {review_reason}.")
+        print("Update the task files and write a Checkpoint Review in PROGRESS.md before sealing.")
+        return 1
+    # Seal receipt
     latest = last_event_seq(tdir)
     write_json(tdir / "receipt.json", receipt_data(carry, task_id, latest))
     ok, reason = verify_receipt(carry, task_id)
     if not ok:
-        print(f"Checkpoint failed verification: {reason}")
-        print("Markers (.dirty.json, .compact-retry) preserved — Stop/PreCompact will continue blocking.")
+        print(f"Checkpoint verification failed: {reason}")
+        print("Markers (.dirty.json, .compact-retry) preserved - Stop/PreCompact will continue blocking.")
         return 1
-    # Only clean markers after successful verification
+    # Clean markers after successful verification
     dirty = tdir / ".dirty.json"
     if dirty.exists():
         dirty.unlink()
@@ -755,14 +760,14 @@ def hook_stop(_: argparse.Namespace) -> int:
         return 0
     message = (
         f"carry-files blocked Stop: task `{task_id}` has uncheckpointed state ({reason}). "
-        "Run `/carry-checkpoint` to update HANDOFF.md and seal receipt.json, or `/carry-pause` to detach this session."
+        "Run `/carry-checkpoint` to update task files and seal receipt.json, or `/carry-pause` to detach this session."
     )
     print(json.dumps({"decision": "block", "reason": message}, ensure_ascii=False))
     return 2
 
 
 def hook_pre_compact(_: argparse.Namespace) -> int:
-    """PreCompact hook: block via exit 2 if dirty, with deadlock protection (max 1 retry)."""
+    """PreCompact hook: block via exit 2 if dirty, auto-inject HANDOFF on clean."""
     data = read_hook_input()
     cwd = hook_cwd(data)
     carry = find_carry_root(cwd)
@@ -774,17 +779,19 @@ def hook_pre_compact(_: argparse.Namespace) -> int:
     tdir = task_dir(carry, task_id)
     is_dirty, reason = _dirty_check(carry, task_id)
     if not is_dirty:
+        print_resume_payload(carry, task_id)
         return 0
     # Deadlock protection: if already blocked once, allow compaction
     retry_marker = tdir / ".compact-retry"
     if retry_marker.exists():
         retry_marker.unlink(missing_ok=True)
+        print_resume_payload(carry, task_id)
         return 0
     # First block: create retry marker and block
     retry_marker.write_text(now_iso(), encoding="utf-8")
     message = (
         f"carry-files blocked PreCompact: task `{task_id}` has uncheckpointed state ({reason}). "
-        "Run `/carry-checkpoint` to update HANDOFF.md and seal receipt.json. "
+        "Run `/carry-checkpoint` to update task files and seal receipt.json. "
         "If checkpoint fails, the next compact attempt will be allowed automatically."
     )
     print(json.dumps({"decision": "block", "reason": message}, ensure_ascii=False))

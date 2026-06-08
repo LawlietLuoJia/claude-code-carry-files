@@ -1,2 +1,45 @@
 {
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /Users/lawliet/.claude/plugins/marketplaces/carry-files/skills/carry-files/scripts/hook.py session-start"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /Users/lawliet/.claude/plugins/marketplaces/carry-files/skills/carry-files/scripts/hook.py post-tool-use"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /Users/lawliet/.claude/plugins/marketplaces/carry-files/skills/carry-files/scripts/hook.py stop"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /Users/lawliet/.claude/plugins/marketplaces/carry-files/skills/carry-files/scripts/hook.py pre-compact"
+          }
+        ]
+      }
+    ]
+  }
 }

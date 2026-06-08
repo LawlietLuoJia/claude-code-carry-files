@@ -1,6 +1,6 @@
 {
   "name": "carry-files",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "Lightweight explicit carry-over files for Claude Code long tasks, with manual resume, minimal handoff injection, and hook-enforced checkpoints.",
   "author": {
     "name": "lawliet"
@@ -13,5 +13,48 @@
     "context",
     "planning",
     "handoff"
-  ]
+  ],
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /Users/lawliet/.claude/plugins/marketplaces/carry-files/skills/carry-files/scripts/hook.py session-start"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /Users/lawliet/.claude/plugins/marketplaces/carry-files/skills/carry-files/scripts/hook.py post-tool-use"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /Users/lawliet/.claude/plugins/marketplaces/carry-files/skills/carry-files/scripts/hook.py stop"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /Users/lawliet/.claude/plugins/marketplaces/carry-files/skills/carry-files/scripts/hook.py pre-compact"
+          }
+        ]
+      }
+    ]
+  }
 }

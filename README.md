@@ -13,23 +13,30 @@ It is intentionally quiet:
 
 - `/carry-start "<task name>"` creates `.carry/` in the current directory and attaches this session.
 - `/carry-resume [task-id]` lists active tasks or attaches one task and prints `HANDOFF.md`.
-- `/carry-checkpoint` updates task files and seals a machine-verifiable `receipt.json`.
+- `/carry-checkpoint` LLM-driven: update all task files, write a Checkpoint Review in `PROGRESS.md`, then the script validates and seals `receipt.json`.
 - `/carry-status` shows task state and dirty/checkpoint status.
 - `/carry-pause` detaches this session so hooks stop recording or blocking.
-- `/carry-close` closes the task and removes it from resume candidates.
+- `/carry-close` performs a final checkpoint then closes the task.
 
 ## Files
 
 Project data lives under `.carry/`:
 
+**Project-level:**
 - `registry.json`
-- `PROJECT.md`
-- `STATE.md`
-- `tasks/<date>-<slug>/TASK.md`
-- `tasks/<date>-<slug>/PROGRESS.md`
-- `tasks/<date>-<slug>/FINDINGS.md`
-- `tasks/<date>-<slug>/HANDOFF.md`
-- `tasks/<date>-<slug>/events.jsonl`
-- `tasks/<date>-<slug>/receipt.json`
+- `PROJECT.md` - long-term boundaries, stable rules
+- `STATE.md` - project position, active tasks
 
-`HANDOFF.md` must stay between 4KB and 8KB at most; the default hard limit is 8192 bytes.
+**Task-level (under `tasks/<date>-<slug>/`):**
+- `TASK.md` - goal, scope, acceptance criteria, decisions
+- `PROGRESS.md` - timeline, checkpoint reviews
+- `FINDINGS.md` - findings, lessons, open questions
+- `HANDOFF.md` - **only default injected context** (<=8192 bytes)
+- `events.jsonl` - raw event log
+- `receipt.json` - checkpoint seal
+
+## Important Notes
+
+- Run `/carry-checkpoint` before `/clear` - the plugin cannot intercept clear.
+- `HANDOFF.md` must stay under 8192 bytes; target 4KB.
+- The checkpoint script validates a `Checkpoint Review` format in `PROGRESS.md` before sealing.

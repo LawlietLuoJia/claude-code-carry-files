@@ -23,7 +23,7 @@ hooks:
         - type: command
           command: "python3 \"${CLAUDE_SKILL_DIR}/scripts/hook.py\" pre-compact"
 metadata:
-  version: "0.1.0"
+  version: "0.2.1"
 ---
 
 # carry-files
@@ -36,22 +36,44 @@ The plugin keeps persistent task context in `.carry/` and avoids automatic conte
 
 - Do not auto-attach from `cwd`.
 - Do not inject task context on `SessionStart`.
-- Use `HANDOFF.md` as the only default resume context.
+- Use `HANDOFF.md` as the only default resume context (<=8192 bytes).
 - Read `TASK.md`, `PROGRESS.md`, and `FINDINGS.md` only when deeper context is needed.
-- Run `/carry-checkpoint` before stopping or compacting after meaningful writes or important shell commands.
+- Run `/carry-checkpoint` before stopping, compacting, or clearing after meaningful work.
+- `/clear` cannot be intercepted - always run `/carry-checkpoint` before clearing.
 
 ## Files
 
-- `.carry/registry.json`
-- `.carry/PROJECT.md`
-- `.carry/STATE.md`
-- `.carry/tasks/<task-id>/TASK.md`
-- `.carry/tasks/<task-id>/PROGRESS.md`
-- `.carry/tasks/<task-id>/FINDINGS.md`
-- `.carry/tasks/<task-id>/HANDOFF.md`
-- `.carry/tasks/<task-id>/events.jsonl`
-- `.carry/tasks/<task-id>/receipt.json`
+### Project-level (`.carry/`)
+
+- `registry.json` - task registry (active/closed tasks, schema version).
+- `PROJECT.md` - project boundaries, stable rules, cross-task constraints.
+- `STATE.md` - current project position, active tasks, current phase.
+
+### Task-level (`.carry/tasks/<task-id>/`)
+
+- `TASK.md` - task goal, scope, acceptance criteria, key decisions, status.
+- `PROGRESS.md` - timeline of work done, verification results, checkpoint reviews.
+- `FINDINGS.md` - stable findings, failure lessons, open questions, risks.
+- `HANDOFF.md` - **only default injected context** on resume (<=8192 bytes, target <=4KB).
+- `events.jsonl` - raw event log (file writes, important bash commands).
+- `receipt.json` - checkpoint seal with SHA256 file hashes.
+
+## Checkpoint Review
+
+Every `/carry-checkpoint` must produce a Checkpoint Review in `PROGRESS.md`:
+
+```markdown
+## Checkpoint Review
+- PROJECT.md: {updated|no-change} - {reason}
+- STATE.md: {updated|no-change} - {reason}
+- TASK.md: {updated|no-change} - {reason}
+- FINDINGS.md: {updated|no-change} - {reason}
+- PROGRESS.md: {updated|no-change} - {reason}
+- HANDOFF.md: {updated|no-change} - {reason}
+```
+
+The script validates this format before sealing the receipt. Missing entries or invalid statuses cause checkpoint failure.
 
 ## Checkpoint Rule
 
-`/carry-checkpoint` must update the Markdown task files and then seal a receipt. If the receipt does not cover the latest event sequence, `Stop` and `PreCompact` hooks continue to block.
+`/carry-checkpoint` is LLM-driven: the model updates Markdown files based on conversation context, then the script validates format, checks HANDOFF size, and seals a receipt. If the receipt does not cover the latest event sequence, `Stop` and `PreCompact` hooks continue to block.

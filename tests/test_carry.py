@@ -9,6 +9,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "carry-files" / "scripts" / "carry.py"
+REVIEW_BLOCK = """## Checkpoint Review
+- PROJECT.md: no-change - project-level context unchanged
+- STATE.md: no-change - project-level state unchanged
+- TASK.md: no-change - task definition unchanged
+- FINDINGS.md: no-change - no new stable findings
+- PROGRESS.md: updated - checkpoint review recorded
+- HANDOFF.md: updated - handoff remains continuation-ready
+"""
 
 
 def run_cmd(args, cwd, input_data=None, env=None):
@@ -26,6 +34,12 @@ def run_cmd(args, cwd, input_data=None, env=None):
         env=full_env,
         check=False,
     )
+
+
+def write_checkpoint_review(task_dir, block=REVIEW_BLOCK):
+    progress = task_dir / "PROGRESS.md"
+    with progress.open("a", encoding="utf-8") as handle:
+        handle.write("\n" + block.strip() + "\n")
 
 
 class CarryFilesTests(unittest.TestCase):
@@ -79,6 +93,8 @@ class CarryFilesTests(unittest.TestCase):
             precompact = run_cmd(["hook-pre-compact"], cwd, {"session_id": "s1", "cwd": str(cwd)})
             self.assertEqual(precompact.returncode, 2)
             self.assertIn('"decision": "block"', precompact.stdout)
+            task = list((cwd / ".carry" / "tasks").iterdir())[0]
+            write_checkpoint_review(task)
             checkpoint = run_cmd(["checkpoint"], cwd)
             self.assertEqual(checkpoint.returncode, 0, checkpoint.stdout + checkpoint.stderr)
             clean = run_cmd(["hook-stop"], cwd, {"session_id": "s1", "cwd": str(cwd)})
@@ -101,7 +117,8 @@ class CarryFilesTests(unittest.TestCase):
             events = list((cwd / ".carry" / "tasks").glob("*/events.jsonl"))[0]
             self.assertEqual(events.read_text(), "")
             stop = run_cmd(["hook-pre-compact"], cwd, {"session_id": "s1", "cwd": str(cwd)})
-            self.assertEqual(stop.stdout.strip(), "")
+            self.assertIn("=== carry-files HANDOFF ===", stop.stdout)
+            self.assertNotIn('"decision": "block"', stop.stdout)
 
     def test_handoff_limit_fails_checkpoint(self):
         with tempfile.TemporaryDirectory() as td:
@@ -120,6 +137,110 @@ class CarryFilesTests(unittest.TestCase):
             checkpoint = run_cmd(["checkpoint"], cwd)
             self.assertNotEqual(checkpoint.returncode, 0)
             self.assertIn("HANDOFF.md", checkpoint.stdout)
+
+    def test_checkpoint_requires_checkpoint_review(self):
+        with tempfile.TemporaryDirectory() as td:
+            cwd = Path(td)
+            env = {"CLAUDE_SESSION_ID": "s1"}
+            run_cmd(["start", "Long Task"], cwd, env=env)
+            task = list((cwd / ".carry" / "tasks").iterdir())[0]
+            hook_input = {
+                "session_id": "s1",
+                "cwd": str(cwd),
+                "tool_name": "Write",
+                "tool_input": {"file_path": str(cwd / "x.txt")},
+            }
+            run_cmd(["hook-post-tool-use"], cwd, hook_input)
+            checkpoint = run_cmd(["checkpoint"], cwd)
+            self.assertNotEqual(checkpoint.returncode, 0)
+            self.assertIn("Checkpoint Review", checkpoint.stdout)
+            self.assertTrue((task / ".dirty.json").exists())
+
+    def test_checkpoint_rejects_invalid_review_status(self):
+        with tempfile.TemporaryDirectory() as td:
+            cwd = Path(td)
+            env = {"CLAUDE_SESSION_ID": "s1"}
+            run_cmd(["start", "Long Task"], cwd, env=env)
+            task = list((cwd / ".carry" / "tasks").iterdir())[0]
+            bad_review = REVIEW_BLOCK.replace("TASK.md: no-change", "TASK.md: skipped")
+            write_checkpoint_review(task, bad_review)
+            hook_input = {
+                "session_id": "s1",
+                "cwd": str(cwd),
+                "tool_name": "Write",
+                "tool_input": {"file_path": str(cwd / "x.txt")},
+            }
+            run_cmd(["hook-post-tool-use"], cwd, hook_input)
+            checkpoint = run_cmd(["checkpoint"], cwd)
+            self.assertNotEqual(checkpoint.returncode, 0)
+            self.assertIn("TASK.md", checkpoint.stdout)
+            self.assertTrue((task / ".dirty.json").exists())
+
+    def test_checkpoint_rejects_missing_review_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            cwd = Path(td)
+            env = {"CLAUDE_SESSION_ID": "s1"}
+            run_cmd(["start", "Long Task"], cwd, env=env)
+            task = list((cwd / ".carry" / "tasks").iterdir())[0]
+            incomplete_review = "\n".join(
+                line for line in REVIEW_BLOCK.splitlines() if not line.startswith("- FINDINGS.md:")
+            )
+            write_checkpoint_review(task, incomplete_review)
+            hook_input = {
+                "session_id": "s1",
+                "cwd": str(cwd),
+                "tool_name": "Write",
+                "tool_input": {"file_path": str(cwd / "x.txt")},
+            }
+            run_cmd(["hook-post-tool-use"], cwd, hook_input)
+            checkpoint = run_cmd(["checkpoint"], cwd)
+            self.assertNotEqual(checkpoint.returncode, 0)
+            self.assertIn("FINDINGS.md", checkpoint.stdout)
+            self.assertTrue((task / ".dirty.json").exists())
+
+    def test_checkpoint_rejects_missing_review_reason(self):
+        with tempfile.TemporaryDirectory() as td:
+            cwd = Path(td)
+            env = {"CLAUDE_SESSION_ID": "s1"}
+            run_cmd(["start", "Long Task"], cwd, env=env)
+            task = list((cwd / ".carry" / "tasks").iterdir())[0]
+            bad_review = REVIEW_BLOCK.replace(
+                "PROJECT.md: no-change - project-level context unchanged",
+                "PROJECT.md: no-change",
+            )
+            write_checkpoint_review(task, bad_review)
+            hook_input = {
+                "session_id": "s1",
+                "cwd": str(cwd),
+                "tool_name": "Write",
+                "tool_input": {"file_path": str(cwd / "x.txt")},
+            }
+            run_cmd(["hook-post-tool-use"], cwd, hook_input)
+            checkpoint = run_cmd(["checkpoint"], cwd)
+            self.assertNotEqual(checkpoint.returncode, 0)
+            self.assertIn("PROJECT.md", checkpoint.stdout)
+            self.assertTrue((task / ".dirty.json").exists())
+
+    def test_checkpoint_does_not_append_recent_checkpoint_to_handoff(self):
+        with tempfile.TemporaryDirectory() as td:
+            cwd = Path(td)
+            env = {"CLAUDE_SESSION_ID": "s1"}
+            run_cmd(["start", "Long Task"], cwd, env=env)
+            task = list((cwd / ".carry" / "tasks").iterdir())[0]
+            write_checkpoint_review(task)
+            original_handoff = (task / "HANDOFF.md").read_text(encoding="utf-8")
+            hook_input = {
+                "session_id": "s1",
+                "cwd": str(cwd),
+                "tool_name": "Write",
+                "tool_input": {"file_path": str(cwd / "x.txt")},
+            }
+            run_cmd(["hook-post-tool-use"], cwd, hook_input)
+            checkpoint = run_cmd(["checkpoint"], cwd)
+            self.assertEqual(checkpoint.returncode, 0, checkpoint.stdout + checkpoint.stderr)
+            next_handoff = (task / "HANDOFF.md").read_text(encoding="utf-8")
+            self.assertEqual(next_handoff, original_handoff)
+            self.assertNotIn("Recent Checkpoint", next_handoff)
 
     def test_precompact_deadlock_protection(self):
         """PreCompact allows compaction on 2nd attempt if still dirty (deadlock protection)."""
@@ -159,10 +280,11 @@ class CarryFilesTests(unittest.TestCase):
             block1 = run_cmd(["hook-pre-compact"], cwd, {"session_id": "s1", "cwd": str(cwd)})
             self.assertEqual(block1.returncode, 2, "First dirty cycle must block PreCompact")
             # Checkpoint cleans up .dirty.json AND .compact-retry
+            task_dirs = list((cwd / ".carry" / "tasks").iterdir())
+            write_checkpoint_review(task_dirs[0])
             checkpoint = run_cmd(["checkpoint"], cwd)
             self.assertEqual(checkpoint.returncode, 0, checkpoint.stderr)
             # Verify .compact-retry is gone
-            task_dirs = list((cwd / ".carry" / "tasks").iterdir())
             retry_marker = task_dirs[0] / ".compact-retry"
             self.assertFalse(retry_marker.exists(), ".compact-retry must be removed by checkpoint")
             # New dirty event (second cycle)

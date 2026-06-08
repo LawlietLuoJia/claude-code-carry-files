@@ -1,0 +1,14 @@
+{
+  "name": "carry-files",
+  "owner": {
+    "name": "lawliet"
+  },
+  "plugins": [
+    {
+      "name": "carry-files",
+      "source": "./",
+      "description": "Explicit lightweight persistent task context for Claude Code. Nothing injects until /carry-start or /carry-resume binds the current session.",
+      "version": "0.1.0"
+    }
+  ]
+}

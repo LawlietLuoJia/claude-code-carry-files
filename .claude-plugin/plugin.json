@@ -1,0 +1,17 @@
+{
+  "name": "carry-files",
+  "version": "0.1.0",
+  "description": "Lightweight explicit carry-over files for Claude Code long tasks, with manual resume, minimal handoff injection, and hook-enforced checkpoints.",
+  "author": {
+    "name": "lawliet"
+  },
+  "license": "MIT",
+  "keywords": [
+    "claude-code",
+    "hooks",
+    "markdown",
+    "context",
+    "planning",
+    "handoff"
+  ]
+}

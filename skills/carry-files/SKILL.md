@@ -40,7 +40,7 @@ Use this workflow only when the user explicitly invokes a `carry-*` command. Sil
 /carry-status [task-id]  →  inspect state  |  /carry-pause  →  detach hooks (no recording/blocking)
 ```
 
-1. **Start**: `/carry-start <description>` → creates `.carry/` structure, attaches session. Populate `TASK.md` with: goal (1 sentence), scope (bullet list), acceptance criteria (checklist), status: active.
+1. **Start**: `/carry-start <description>` → creates `.carry/` structure, attaches session. Populate `TASK.md` with goal, scope, and acceptance criteria from `<description>`.
 2. **Work**: PostToolUse hook records dirty events on file writes
 3. 🔴 **Checkpoint**: `/carry-checkpoint` → review all 6 files, script validates and seals receipt
 4. **Stop/Compact**: hooks check dirty state → clean = allow, dirty = block until checkpointed
@@ -67,8 +67,7 @@ Provide file path links when referencing carry-files content. Read the correspon
 ## Principles
 
 - Do not auto-attach from `cwd`.
-- Inject `HANDOFF.md` + INDEX + GUIDE on `SessionStart` only after `/compact` (source=`compact`). Do not inject on startup, resume, or clear.
-- `/carry-resume`: LLM reads HANDOFF.md explicitly via Read tool (not auto-injected).
+- Inject `HANDOFF.md` on `SessionStart` only after `/compact` (source=`compact`). Do not inject on startup, resume, or clear.
 - Use `HANDOFF.md` as the only default resume context (<=8192 bytes).
 
 ## Files

@@ -1,6 +1,6 @@
 ---
 name: carry-files
-description: Lightweight explicit carry-over files for long tasks. Use only when the user invokes /carry-start, /carry-resume, /carry-checkpoint, /carry-status, /carry-pause, or /carry-close. Silent unless session is explicitly attached.
+description: Lightweight explicit carry-over files for long tasks. Use when the user wants to persist work across sessions, save progress before /compact, resume interrupted tasks, or prevent data loss. Trigger words: 跨session, 持久化, 保存进度, 恢复任务, checkpoint. Commands: /carry-start, /carry-resume, /carry-checkpoint, /carry-status, /carry-pause, /carry-close. Silent unless session is explicitly attached.
 user-invocable: true
 allowed-tools: "Read Write Edit MultiEdit Bash Glob Grep"
 hooks:
@@ -36,14 +36,18 @@ Use this workflow only when the user explicitly invokes a `carry-*` command. Sil
 /carry-start → attach → work → 🔴 /carry-checkpoint → work more → 🔴 /carry-checkpoint → /carry-close
                                       ↑                                           |
                                       +───── Stop/PreCompact blocks if dirty ──────+
+
+/carry-status [task-id]  →  inspect state  |  /carry-pause  →  detach hooks (no recording/blocking)
 ```
 
-1. **Start**: `/carry-start <description>` → creates `.carry/` structure, attaches session
+1. **Start**: `/carry-start <description>` → creates `.carry/` structure, attaches session. Populate `TASK.md` with goal, scope, and acceptance criteria from `<description>`.
 2. **Work**: PostToolUse hook records dirty events on file writes
 3. 🔴 **Checkpoint**: `/carry-checkpoint` → review all 6 files, script validates and seals receipt
 4. **Stop/Compact**: hooks check dirty state → clean = allow, dirty = block until checkpointed
-5. **Resume**: `/carry-resume <task-id>` → injects HANDOFF + INDEX with file descriptions
-6. **Close**: `/carry-close` → marks task completed, removes hook bindings
+5. **Resume**: `/carry-resume <task-id>` → injects HANDOFF + INDEX with file descriptions. If user does not provide task-id, run `/carry-status` first to list active tasks from `registry.json`.
+6. **Status**: `/carry-status [task-id]` → shows task phase, dirty state, last checkpoint time
+7. **Pause**: `/carry-pause` → detaches session, hooks stop recording and blocking until next `/carry-start` or `/carry-resume`
+8. **Close**: `/carry-close` → marks task completed, removes hook bindings
 
 🔴 **`/clear` cannot be intercepted** — always run `/carry-checkpoint` before clearing.
 
@@ -103,7 +107,7 @@ Script validates before sealing. Missing entries or invalid statuses → checkpo
 
 | Scenario | Response |
 |----------|----------|
-| 🔴 HANDOFF > 8192 bytes | Trim to ≤4KB target, re-run checkpoint |
+| 🔴 HANDOFF > 8192 bytes | Trim to ≤4KB target. Priority: keep current state + next step + blockers → delete completed work history → compress decision rationale. Re-run checkpoint. |
 | 🔴 Missing/invalid Checkpoint Review | Script rejects. All 6 files need `updated`/`no-change` + reason |
 | 🔴 Stop blocked (dirty state) | Run `/carry-checkpoint`, then stop again |
 | 🔴 PreCompact blocked | Run `/carry-checkpoint`, then compact. 2nd block = deadlock protection (auto-allow) |

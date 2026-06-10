@@ -566,6 +566,25 @@ def print_resume_payload(carry: Path, task_id: str) -> None:
         print(f"- {tdir / name}")
 
 
+def build_handoff_context(carry: Path, task_id: str) -> str | None:
+    """Return HANDOFF.md content as string for JSON injection, or None."""
+    tdir = task_dir(carry, task_id)
+    handoff = tdir / "HANDOFF.md"
+    if not handoff.exists():
+        return None
+    data = handoff.read_text(encoding="utf-8")
+    if len(data.encode("utf-8")) > HANDOFF_LIMIT:
+        data = data.encode("utf-8")[:HANDOFF_LIMIT].decode("utf-8", errors="ignore")
+    parts = [
+        "\n=== carry-files HANDOFF ===",
+        data.rstrip(),
+        "\n=== carry-files INDEX ===",
+    ]
+    for name in ("TASK.md", "PROGRESS.md", "FINDINGS.md", "HANDOFF.md"):
+        parts.append(f"- {tdir / name}")
+    return "\n".join(parts)
+
+
 def command_checkpoint(args: argparse.Namespace) -> int:
     cwd = Path(args.cwd or os.getcwd())
     carry = find_carry_root(cwd)
@@ -692,7 +711,27 @@ def command_close(args: argparse.Namespace) -> int:
 
 
 def hook_session_start(_: argparse.Namespace) -> int:
-    # Intentionally silent. No automatic injection or cwd-based attachment.
+    """SessionStart hook: inject HANDOFF.md after /compact only."""
+    data = read_hook_input()
+    if data.get("source") != "compact":
+        return 0
+    cwd = hook_cwd(data)
+    carry = find_carry_root(cwd)
+    if not carry:
+        return 0
+    session_id = hook_session_id(data)
+    task_id = attached_task(carry, session_id)
+    if not task_id:
+        return 0
+    context = build_handoff_context(carry, task_id)
+    if not context:
+        return 0
+    print(json.dumps({
+        "hookSpecificOutput": {
+            "hookEventName": "SessionStart",
+            "additionalContext": context,
+        }
+    }, ensure_ascii=False))
     return 0
 
 
@@ -767,7 +806,7 @@ def hook_stop(_: argparse.Namespace) -> int:
 
 
 def hook_pre_compact(_: argparse.Namespace) -> int:
-    """PreCompact hook: block via exit 2 if dirty, auto-inject HANDOFF on clean."""
+    """PreCompact hook: block dirty tasks. HANDOFF injection moved to SessionStart."""
     data = read_hook_input()
     cwd = hook_cwd(data)
     carry = find_carry_root(cwd)
@@ -779,13 +818,11 @@ def hook_pre_compact(_: argparse.Namespace) -> int:
     tdir = task_dir(carry, task_id)
     is_dirty, reason = _dirty_check(carry, task_id)
     if not is_dirty:
-        print_resume_payload(carry, task_id)
         return 0
     # Deadlock protection: if already blocked once, allow compaction
     retry_marker = tdir / ".compact-retry"
     if retry_marker.exists():
         retry_marker.unlink(missing_ok=True)
-        print_resume_payload(carry, task_id)
         return 0
     # First block: create retry marker and block
     retry_marker.write_text(now_iso(), encoding="utf-8")

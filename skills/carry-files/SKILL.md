@@ -23,7 +23,7 @@ hooks:
         - type: command
           command: "python3 \"${CLAUDE_SKILL_DIR}/scripts/hook.py\" pre-compact"
 metadata:
-  version: "0.2.1"
+  version: "0.3.0"
 ---
 
 # carry-files
@@ -35,7 +35,7 @@ The plugin keeps persistent task context in `.carry/` and avoids automatic conte
 ## Principles
 
 - Do not auto-attach from `cwd`.
-- Do not inject task context on `SessionStart`.
+- Inject `HANDOFF.md` on `SessionStart` only after `/compact` (source=`compact`). Do not inject on startup, resume, or clear.
 - Use `HANDOFF.md` as the only default resume context (<=8192 bytes).
 - Read `TASK.md`, `PROGRESS.md`, and `FINDINGS.md` only when deeper context is needed.
 - Run `/carry-checkpoint` before stopping, compacting, or clearing after meaningful work.

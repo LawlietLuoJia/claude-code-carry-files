@@ -15,6 +15,17 @@ from typing import Any
 
 HANDOFF_LIMIT = 8192
 HANDOFF_SOFT_LIMIT = 4096
+FILE_INDEX_DESCRIPTIONS: dict[str, str] = {
+    "TASK.md": "目标、范围、验收标准、关键决策",
+    "PROGRESS.md": "时间线工作记录、验证结果、Checkpoint Review",
+    "FINDINGS.md": "稳定发现、失败教训、开放问题、风险",
+    "HANDOFF.md": "恢复要点（当前状态/下一步/阻塞项）",
+}
+GUIDE_TEXT = (
+    "=== carry-files GUIDE ===\n"
+    "需要目标/决策背景 → TASK.md | 需要工作历程 → PROGRESS.md | 需要踩坑经验 → FINDINGS.md\n"
+    "优先提供文档路径链接，按需深入读取对应文件。"
+)
 SECRET_RE = re.compile(
     r"(?i)(api[_-]?key|token|secret|password|passwd|authorization|bearer)\s*[:=]\s*([^\s'\"]+)"
 )
@@ -563,7 +574,9 @@ def print_resume_payload(carry: Path, task_id: str) -> None:
         print(data.rstrip())
     print("\n=== carry-files INDEX ===")
     for name in ("TASK.md", "PROGRESS.md", "FINDINGS.md", "HANDOFF.md"):
-        print(f"- {tdir / name}")
+        desc = FILE_INDEX_DESCRIPTIONS.get(name, "")
+        print(f"- {tdir / name}  ← {desc}" if desc else f"- {tdir / name}")
+    print(f"\n{GUIDE_TEXT}")
 
 
 def build_handoff_context(carry: Path, task_id: str) -> str | None:
@@ -581,7 +594,9 @@ def build_handoff_context(carry: Path, task_id: str) -> str | None:
         "\n=== carry-files INDEX ===",
     ]
     for name in ("TASK.md", "PROGRESS.md", "FINDINGS.md", "HANDOFF.md"):
-        parts.append(f"- {tdir / name}")
+        desc = FILE_INDEX_DESCRIPTIONS.get(name, "")
+        parts.append(f"- {tdir / name}  ← {desc}" if desc else f"- {tdir / name}")
+    parts.append(f"\n{GUIDE_TEXT}")
     return "\n".join(parts)
 
 

@@ -1,0 +1,4 @@
+timestamp	commit	skill	old_score	new_score	status	dimension	note	eval_mode
+2026-06-10T10:00	a2c5022	carry-files	-	45.5	baseline	-	9维基线评估	dry_run
+2026-06-10T10:15	26e88c8	carry-files	45.5	72.1	keep	dim2/3/4/9	加入workflow+failure modes+anti-patterns+🔴标记	dry_run
+2026-06-10T10:30	55c546a	carry-files	72.1	78.5	keep	dim3/4/5/8	GUIDE注入carry.py+🔴补全failure modes+dim5措辞收紧	dry_run

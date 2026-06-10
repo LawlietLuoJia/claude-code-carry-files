@@ -1,6 +1,6 @@
 ---
 name: carry-files
-description: Lightweight explicit carry-over files for long Claude Code tasks. Use only when the user invokes /carry-start, /carry-resume, /carry-checkpoint, /carry-status, /carry-pause, or /carry-close. Default behavior is silent unless the current session has been explicitly attached.
+description: Lightweight explicit carry-over files for long tasks. Use only when the user invokes /carry-start, /carry-resume, /carry-checkpoint, /carry-status, /carry-pause, or /carry-close. Silent unless session is explicitly attached.
 user-invocable: true
 allowed-tools: "Read Write Edit MultiEdit Bash Glob Grep"
 hooks:
@@ -28,18 +28,43 @@ metadata:
 
 # carry-files
 
-Use this workflow only when the user explicitly invokes a `carry-*` command.
+Use this workflow only when the user explicitly invokes a `carry-*` command. Silent unless session is explicitly attached via `/carry-start` or `/carry-resume`.
 
-The plugin keeps persistent task context in `.carry/` and avoids automatic context injection. A task affects hooks only after this Claude session is attached by `/carry-start` or `/carry-resume`.
+## Workflow
+
+```
+/carry-start → attach → work → 🔴 /carry-checkpoint → work more → 🔴 /carry-checkpoint → /carry-close
+                                      ↑                                           |
+                                      +───── Stop/PreCompact blocks if dirty ──────+
+```
+
+1. **Start**: `/carry-start <description>` → creates `.carry/` structure, attaches session
+2. **Work**: PostToolUse hook records dirty events on file writes
+3. 🔴 **Checkpoint**: `/carry-checkpoint` → review all 6 files, script validates and seals receipt
+4. **Stop/Compact**: hooks check dirty state → clean = allow, dirty = block until checkpointed
+5. **Resume**: `/carry-resume <task-id>` → injects HANDOFF + INDEX with file descriptions
+6. **Close**: `/carry-close` → marks task completed, removes hook bindings
+
+🔴 **`/clear` cannot be intercepted** — always run `/carry-checkpoint` before clearing.
+
+## Navigation Guide
+
+After resume/compact, read files based on what you need:
+
+| Need | File |
+|------|------|
+| Goal, scope, acceptance criteria | `TASK.md` |
+| Work history, verification results | `PROGRESS.md` |
+| Findings, failure lessons, risks | `FINDINGS.md` |
+| Current state, next step, blockers | `HANDOFF.md` (default injected) |
+
+Provide file path links when referencing carry-files content. Read the corresponding file when the user asks for detail or when resuming a complex task.
 
 ## Principles
 
 - Do not auto-attach from `cwd`.
 - Inject `HANDOFF.md` on `SessionStart` only after `/compact` (source=`compact`). Do not inject on startup, resume, or clear.
 - Use `HANDOFF.md` as the only default resume context (<=8192 bytes).
-- Read `TASK.md`, `PROGRESS.md`, and `FINDINGS.md` only when deeper context is needed.
-- Run `/carry-checkpoint` before stopping, compacting, or clearing after meaningful work.
-- `/clear` cannot be intercepted - always run `/carry-checkpoint` before clearing.
 
 ## Files
 
@@ -72,8 +97,22 @@ Every `/carry-checkpoint` must produce a Checkpoint Review in `PROGRESS.md`:
 - HANDOFF.md: {updated|no-change} - {reason}
 ```
 
-The script validates this format before sealing the receipt. Missing entries or invalid statuses cause checkpoint failure.
+Script validates before sealing. Missing entries or invalid statuses → checkpoint failure.
 
-## Checkpoint Rule
+## Failure Modes
 
-`/carry-checkpoint` is LLM-driven: the model updates Markdown files based on conversation context, then the script validates format, checks HANDOFF size, and seals a receipt. If the receipt does not cover the latest event sequence, `Stop` and `PreCompact` hooks continue to block.
+| Scenario | Response |
+|----------|----------|
+| 🔴 HANDOFF > 8192 bytes | Trim to ≤4KB target, re-run checkpoint |
+| 🔴 Missing/invalid Checkpoint Review | Script rejects. All 6 files need `updated`/`no-change` + reason |
+| 🔴 Stop blocked (dirty state) | Run `/carry-checkpoint`, then stop again |
+| 🔴 PreCompact blocked | Run `/carry-checkpoint`, then compact. 2nd block = deadlock protection (auto-allow) |
+| 🔴 `/clear` without checkpoint | Context lost. Cannot intercept. |
+
+## Anti-Patterns
+
+- ❌ Copy PRDs/plans/diffs into HANDOFF.md → reference by file path
+- ❌ Record API keys/tokens/passwords → use `<redacted>`
+- ❌ Skip Checkpoint Review → script requires all 6 files listed
+- ❌ Invent changes when nothing happened → write concise no-op review
+- ❌ Auto-attach sessions → only via `/carry-start` or `/carry-resume`

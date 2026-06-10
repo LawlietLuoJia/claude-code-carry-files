@@ -21,6 +21,11 @@ FILE_INDEX_DESCRIPTIONS: dict[str, str] = {
     "FINDINGS.md": "稳定发现、失败教训、开放问题、风险",
     "HANDOFF.md": "恢复要点（当前状态/下一步/阻塞项）",
 }
+GUIDE_TEXT = (
+    "=== carry-files GUIDE ===\n"
+    "需要目标/决策背景 → TASK.md | 需要工作历程 → PROGRESS.md | 需要踩坑经验 → FINDINGS.md\n"
+    "优先提供文档路径链接，按需深入读取对应文件。"
+)
 SECRET_RE = re.compile(
     r"(?i)(api[_-]?key|token|secret|password|passwd|authorization|bearer)\s*[:=]\s*([^\s'\"]+)"
 )
@@ -571,6 +576,7 @@ def print_resume_payload(carry: Path, task_id: str) -> None:
     for name in ("TASK.md", "PROGRESS.md", "FINDINGS.md", "HANDOFF.md"):
         desc = FILE_INDEX_DESCRIPTIONS.get(name, "")
         print(f"- {tdir / name}  ← {desc}" if desc else f"- {tdir / name}")
+    print(f"\n{GUIDE_TEXT}")
 
 
 def build_handoff_context(carry: Path, task_id: str) -> str | None:
@@ -590,6 +596,7 @@ def build_handoff_context(carry: Path, task_id: str) -> str | None:
     for name in ("TASK.md", "PROGRESS.md", "FINDINGS.md", "HANDOFF.md"):
         desc = FILE_INDEX_DESCRIPTIONS.get(name, "")
         parts.append(f"- {tdir / name}  ← {desc}" if desc else f"- {tdir / name}")
+    parts.append(f"\n{GUIDE_TEXT}")
     return "\n".join(parts)
 
 

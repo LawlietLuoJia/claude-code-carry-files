@@ -18,14 +18,18 @@ HANDOFF_SOFT_LIMIT = 4096
 FILE_INDEX_DESCRIPTIONS: dict[str, str] = {
     "TASK.md": "目标、范围、验收标准、关键决策",
     "PROGRESS.md": "时间线工作记录、验证结果、Checkpoint Review",
-    "FINDINGS.md": "稳定发现、失败教训、开放问题、风险",
-    "HANDOFF.md": "恢复要点（当前状态/下一步/阻塞项）",
+    "FINDINGS.md": "已确认的知识、持久性待决问题、风险",
+    "HANDOFF.md": "恢复要点（目标/位置/下一步/阻塞/待澄清项）",
 }
 GUIDE_TEXT = (
     "=== carry-files GUIDE ===\n"
     "需要目标/决策背景 → TASK.md | 需要工作历程 → PROGRESS.md | 需要踩坑经验 → FINDINGS.md\n"
+    "紧急待澄清项 → HANDOFF.md「待澄清项」| 持久性未决问题 → FINDINGS.md「Open Questions」\n"
     "优先提供文档路径链接，按需深入读取对应文件。"
 )
+CTX_VER = 2
+CTX_META_RE = re.compile(r"^<!-- ctx-meta: \{.*\} -->$", re.MULTILINE)
+QUALITY_SECTION_MARKER = "### 上下文质量自检"
 SECRET_RE = re.compile(
     r"(?i)(api[_-]?key|token|secret|password|passwd|authorization|bearer)\s*[:=]\s*([^\s'\"]+)"
 )
@@ -87,7 +91,22 @@ def ensure_project(cwd: Path) -> Path:
             },
         )
     for name, content in {
-        "PROJECT.md": "# Project\n\n## Boundary\n- Current project root is this directory.\n\n## Stable Rules\n-\n",
+        "PROJECT.md": (
+            "# Project\n\n"
+            "## 项目边界\n"
+            "- Current project root is this directory.\n\n"
+            "## 项目导航图\n"
+            "<!-- 按领域/模块组织，恢复会话时可聚焦相关区域 -->\n\n"
+            "### [领域/区域 1]\n"
+            "简要描述这个区域做什么。关键资源：[相关文档、数据源、参考材料]\n"
+            "规范/约定：[这个区域的独特规则]\n\n"
+            "### [领域/区域 2]\n"
+            "...\n\n"
+            "## 稳定规则\n"
+            "-\n\n"
+            "## 跨任务约束\n"
+            "-\n"
+        ),
         "STATE.md": "# State\n\n## Active Tasks\n-\n\n## Closed Tasks\n-\n",
     }.items():
         path = carry / name
@@ -167,22 +186,32 @@ def write_task_templates(carry: Path, task_id: str, title: str) -> None:
 """,
         "HANDOFF.md": f"""# Handoff: {title}
 
-## Goal
+<!-- ctx-ver:{CTX_VER} -->
+
+## 目标与范围
 - Define the concrete end state before implementation continues.
 
-## Current State
-- Task has been created. No checkpointed work has been summarized yet.
+## 当前位置
+- 已完成：Task created, session attached.
+- 当前聚焦：Initial setup.
+- 已确认：None yet.
 
-## Next Step
+## 下一步行动
 - Continue from TASK.md and update this handoff during /carry-checkpoint.
 
-## Blockers
+## 阻塞与风险
 - None recorded.
 
-## Index
-- TASK.md: task goal, scope, acceptance criteria, and decisions.
-- PROGRESS.md: chronological progress.
-- FINDINGS.md: findings, issues, and open questions.
+## 待澄清项
+<!-- 紧急型：本会话恢复后需要立即处理的问题。解决后删除，未解决则升级到 FINDINGS.md -->
+- None.
+
+## 文件索引
+- TASK.md — 核心（任务定义与验收标准）
+- FINDINGS.md — 按需（已确认的知识与持久性待决问题）
+- PROGRESS.md — 回溯时（完整时间线与 checkpoint 记录）
+- PROJECT.md — 参考（项目边界与导航图）
+- STATE.md — 参考（全局任务追踪）
 """,
     }
     for name, content in files.items():
@@ -465,7 +494,12 @@ CHECKPOINT_REVIEW_STATUS_RE = re.compile(
 
 
 def validate_checkpoint_review(tdir: Path) -> tuple[bool, str]:
-    """Check the last PROGRESS.md Checkpoint Review block for required file rows."""
+    """Check the last PROGRESS.md Checkpoint Review block for required file rows.
+
+    v0.4.0 dual-path validation:
+    - New format (has '### 上下文质量自检'): validate 6 file rows + 2 new sections
+    - Old format (no quality section): validate 6 file rows only (backward compat)
+    """
     progress = tdir / "PROGRESS.md"
     if not progress.exists():
         return False, "PROGRESS.md does not exist"
@@ -474,6 +508,7 @@ def validate_checkpoint_review(tdir: Path) -> tuple[bool, str]:
     if marker not in text:
         return False, "PROGRESS.md is missing a Checkpoint Review block"
     last_section = text.rsplit(marker, 1)[1]
+    is_new_format = QUALITY_SECTION_MARKER in last_section
     found: dict[str, str] = {}
     for raw_line in last_section.splitlines():
         line = raw_line.strip()
@@ -494,7 +529,37 @@ def validate_checkpoint_review(tdir: Path) -> tuple[bool, str]:
     missing = [name for name in CHECKPOINT_REVIEW_FILES if name not in found]
     if missing:
         return False, f"Checkpoint Review is missing entries for: {', '.join(missing)}"
+    if is_new_format:
+        # v0.4.0: validate new sections exist (content not validated, only presence)
+        if "### 待澄清项状态" not in last_section:
+            return False, "New format requires '### 待澄清项状态' section"
     return True, "valid"
+
+
+def inject_ctx_meta(tdir: Path) -> None:
+    """Inject or update ctx-meta comment in HANDOFF.md with current byte size."""
+    handoff = tdir / "HANDOFF.md"
+    if not handoff.exists():
+        return
+    text = handoff.read_text(encoding="utf-8")
+    byte_size = len(text.encode("utf-8"))
+    meta_line = f'<!-- ctx-meta: {{"ver":{CTX_VER},"bytes":{byte_size},"budget":{HANDOFF_LIMIT}}} -->'
+    if CTX_META_RE.search(text):
+        text = CTX_META_RE.sub(meta_line, text)
+    else:
+        # Insert after the title line (# Handoff: ...)
+        lines = text.split("\n")
+        inserted = False
+        for i, line in enumerate(lines):
+            if line.startswith("# "):
+                lines.insert(i + 1, "")
+                lines.insert(i + 2, meta_line)
+                inserted = True
+                break
+        if not inserted:
+            lines.insert(0, meta_line)
+        text = "\n".join(lines)
+    handoff.write_text(text, encoding="utf-8")
 
 
 def command_start(args: argparse.Namespace) -> int:
@@ -624,6 +689,8 @@ def command_checkpoint(args: argparse.Namespace) -> int:
         print(f"Checkpoint failed: {review_reason}.")
         print("Update the task files and write a Checkpoint Review in PROGRESS.md before sealing.")
         return 1
+    # Inject ctx-meta into HANDOFF.md before sealing
+    inject_ctx_meta(tdir)
     # Seal receipt
     latest = last_event_seq(tdir)
     write_json(tdir / "receipt.json", receipt_data(carry, task_id, latest))

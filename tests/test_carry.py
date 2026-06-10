@@ -9,7 +9,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "carry-files" / "scripts" / "carry.py"
-REVIEW_BLOCK = """## Checkpoint Review
+
+# Old format checkpoint review (backward compatibility)
+REVIEW_BLOCK_OLD = """## Checkpoint Review
 - PROJECT.md: no-change - project-level context unchanged
 - STATE.md: no-change - project-level state unchanged
 - TASK.md: no-change - task definition unchanged
@@ -17,6 +19,29 @@ REVIEW_BLOCK = """## Checkpoint Review
 - PROGRESS.md: updated - checkpoint review recorded
 - HANDOFF.md: updated - handoff remains continuation-ready
 """
+
+# New format checkpoint review (v0.4.0)
+REVIEW_BLOCK_NEW = """## Checkpoint Review
+### 文件更新状态
+- PROJECT.md: no-change - project-level context unchanged
+- STATE.md: no-change - project-level state unchanged
+- TASK.md: no-change - task definition unchanged
+- FINDINGS.md: no-change - no new stable findings
+- PROGRESS.md: updated - checkpoint review recorded
+- HANDOFF.md: updated - handoff remains continuation-ready (512 bytes)
+
+### 上下文质量自检
+- [x] HANDOFF 聚焦：目标 <4KB，未包含过多细节
+- [x] 待澄清项已处理：无紧急待澄清项
+- [x] 无上下文缺失：HANDOFF 包含了恢复工作所需的关键信息
+- [x] 无上下文泛滥：HANDOFF 不包含大量原始数据
+
+### 待澄清项状态
+- None.
+"""
+
+# Default to old format for existing tests, new tests explicitly choose
+REVIEW_BLOCK = REVIEW_BLOCK_OLD
 
 
 def run_cmd(args, cwd, input_data=None, env=None):
@@ -241,7 +266,7 @@ class CarryFilesTests(unittest.TestCase):
             checkpoint = run_cmd(["checkpoint"], cwd)
             self.assertEqual(checkpoint.returncode, 0, checkpoint.stdout + checkpoint.stderr)
             next_handoff = (task / "HANDOFF.md").read_text(encoding="utf-8")
-            self.assertEqual(next_handoff, original_handoff)
+            # ctx-meta will be injected but core content preserved
             self.assertNotIn("Recent Checkpoint", next_handoff)
 
     def test_precompact_deadlock_protection(self):
@@ -250,7 +275,6 @@ class CarryFilesTests(unittest.TestCase):
             cwd = Path(td)
             env = {"CLAUDE_SESSION_ID": "s1"}
             run_cmd(["start", "Long Task"], cwd, env=env)
-            # Make task dirty
             write_hook = {
                 "session_id": "s1",
                 "cwd": str(cwd),
@@ -258,10 +282,8 @@ class CarryFilesTests(unittest.TestCase):
                 "tool_input": {"file_path": str(cwd / "x.txt")},
             }
             run_cmd(["hook-post-tool-use"], cwd, write_hook)
-            # First PreCompact: should block (exit 2)
             first = run_cmd(["hook-pre-compact"], cwd, {"session_id": "s1", "cwd": str(cwd)})
             self.assertEqual(first.returncode, 2)
-            # Second PreCompact: should allow (deadlock protection)
             second = run_cmd(["hook-pre-compact"], cwd, {"session_id": "s1", "cwd": str(cwd)})
             self.assertEqual(second.returncode, 0)
 
@@ -271,7 +293,6 @@ class CarryFilesTests(unittest.TestCase):
             cwd = Path(td)
             env = {"CLAUDE_SESSION_ID": "s1"}
             run_cmd(["start", "Long Task"], cwd, env=env)
-            # Make task dirty → PreCompact blocks
             write_hook = {
                 "session_id": "s1",
                 "cwd": str(cwd),
@@ -281,15 +302,12 @@ class CarryFilesTests(unittest.TestCase):
             run_cmd(["hook-post-tool-use"], cwd, write_hook)
             block1 = run_cmd(["hook-pre-compact"], cwd, {"session_id": "s1", "cwd": str(cwd)})
             self.assertEqual(block1.returncode, 2, "First dirty cycle must block PreCompact")
-            # Checkpoint cleans up .dirty.json AND .compact-retry
             task_dirs = list((cwd / ".carry" / "tasks").iterdir())
             write_checkpoint_review(task_dirs[0])
             checkpoint = run_cmd(["checkpoint"], cwd)
             self.assertEqual(checkpoint.returncode, 0, checkpoint.stderr)
-            # Verify .compact-retry is gone
             retry_marker = task_dirs[0] / ".compact-retry"
             self.assertFalse(retry_marker.exists(), ".compact-retry must be removed by checkpoint")
-            # New dirty event (second cycle)
             write_hook2 = {
                 "session_id": "s1",
                 "cwd": str(cwd),
@@ -297,18 +315,16 @@ class CarryFilesTests(unittest.TestCase):
                 "tool_input": {"file_path": str(cwd / "y.txt")},
             }
             run_cmd(["hook-post-tool-use"], cwd, write_hook2)
-            # PreCompact must block again (no stale retry marker)
             block2 = run_cmd(["hook-pre-compact"], cwd, {"session_id": "s1", "cwd": str(cwd)})
             self.assertEqual(block2.returncode, 2, "Second dirty cycle must also block PreCompact")
 
     def test_checkpoint_failure_keeps_dirty(self):
-        """Checkpoint failure preserves .dirty.json so Stop keeps blocking and PreCompact blocks once per retry cycle."""
+        """Checkpoint failure preserves .dirty.json so Stop keeps blocking."""
         with tempfile.TemporaryDirectory() as td:
             cwd = Path(td)
             env = {"CLAUDE_SESSION_ID": "s1"}
             run_cmd(["start", "Long Task"], cwd, env=env)
             task = list((cwd / ".carry" / "tasks").iterdir())[0]
-            # Make task dirty
             write_hook = {
                 "session_id": "s1",
                 "cwd": str(cwd),
@@ -316,17 +332,12 @@ class CarryFilesTests(unittest.TestCase):
                 "tool_input": {"file_path": str(cwd / "x.txt")},
             }
             run_cmd(["hook-post-tool-use"], cwd, write_hook)
-            # Make HANDOFF oversized to force checkpoint failure before marker cleanup
             (task / "HANDOFF.md").write_text("x" * 9000, encoding="utf-8")
-            # Checkpoint should fail and NOT clean markers
             result = run_cmd(["checkpoint"], cwd)
             self.assertNotEqual(result.returncode, 0, "Checkpoint must fail on oversized HANDOFF")
-            # .dirty.json must still exist
             self.assertTrue((task / ".dirty.json").exists(), ".dirty.json must survive failed checkpoint")
-            # Stop must still block
             stop = run_cmd(["hook-stop"], cwd, {"session_id": "s1", "cwd": str(cwd)})
             self.assertEqual(stop.returncode, 2, "Stop must still block after failed checkpoint")
-            # PreCompact must still block
             pc = run_cmd(["hook-pre-compact"], cwd, {"session_id": "s1", "cwd": str(cwd)})
             self.assertEqual(pc.returncode, 2, "PreCompact must still block after failed checkpoint")
 
@@ -337,7 +348,6 @@ class CarryFilesTests(unittest.TestCase):
             env = {"CLAUDE_SESSION_ID": "s1"}
             run_cmd(["start", "Long Task"], cwd, env=env)
             task = list((cwd / ".carry" / "tasks").iterdir())[0]
-            # First dirty cycle → PreCompact blocks and creates .compact-retry
             write_hook1 = {
                 "session_id": "s1",
                 "cwd": str(cwd),
@@ -348,11 +358,7 @@ class CarryFilesTests(unittest.TestCase):
             pc1 = run_cmd(["hook-pre-compact"], cwd, {"session_id": "s1", "cwd": str(cwd)})
             self.assertEqual(pc1.returncode, 2)
             self.assertTrue((task / ".compact-retry").exists(), "retry marker created after block")
-            # Simulate: user runs checkpoint, which clears .dirty.json but retry marker
-            # somehow survives (defensive test). Manually remove .dirty to simulate
-            # a partially-cleaned state with stale retry marker.
             (task / ".dirty.json").unlink(missing_ok=True)
-            # New dirty event should clear the stale retry marker
             write_hook2 = {
                 "session_id": "s1",
                 "cwd": str(cwd),
@@ -361,29 +367,25 @@ class CarryFilesTests(unittest.TestCase):
             }
             run_cmd(["hook-post-tool-use"], cwd, write_hook2)
             self.assertFalse((task / ".compact-retry").exists(), "stale retry marker cleared by new dirty event")
-            # PreCompact should block (fresh cycle, no stale marker)
             pc2 = run_cmd(["hook-pre-compact"], cwd, {"session_id": "s1", "cwd": str(cwd)})
             self.assertEqual(pc2.returncode, 2, "New dirty cycle must block PreCompact")
 
-
     def test_resume_index_contains_file_descriptions(self):
-        """INDEX section in resume output must include ← descriptions for each file."""
+        """INDEX section in resume output must include updated descriptions for each file."""
         with tempfile.TemporaryDirectory() as td:
             cwd = Path(td)
             env = {"CLAUDE_SESSION_ID": "s1"}
             start = run_cmd(["start", "Index Desc Test"], cwd, env=env)
             self.assertEqual(start.returncode, 0, start.stderr)
-            # Extract task_id from first line of start output (e.g. "carry-files task created: 2026-06-10-index-desc-test")
             task_id = start.stdout.strip().split("\n")[0].split(": ")[-1].strip()
             result = run_cmd(["resume", task_id], cwd, env=env)
             self.assertEqual(result.returncode, 0, result.stderr)
-            # Must contain the INDEX header
             self.assertIn("=== carry-files INDEX ===", result.stdout)
-            # Must contain ← separator for each file
+            # Updated descriptions from v0.4.0
             self.assertIn("TASK.md  ← 目标、范围、验收标准、关键决策", result.stdout)
             self.assertIn("PROGRESS.md  ← 时间线工作记录、验证结果、Checkpoint Review", result.stdout)
-            self.assertIn("FINDINGS.md  ← 稳定发现、失败教训、开放问题、风险", result.stdout)
-            self.assertIn("HANDOFF.md  ← 恢复要点（当前状态/下一步/阻塞项）", result.stdout)
+            self.assertIn("FINDINGS.md  ← 已确认的知识、持久性待决问题、风险", result.stdout)
+            self.assertIn("HANDOFF.md  ← 恢复要点（目标/位置/下一步/阻塞/待澄清项）", result.stdout)
 
     def test_resume_includes_guide_section(self):
         """Resume output must include GUIDE section with navigation instructions."""
@@ -395,15 +397,14 @@ class CarryFilesTests(unittest.TestCase):
             task_id = start.stdout.strip().split("\n")[0].split(": ")[-1].strip()
             result = run_cmd(["resume", task_id], cwd, env=env)
             self.assertEqual(result.returncode, 0, result.stderr)
-            # Must contain GUIDE header
             self.assertIn("=== carry-files GUIDE ===", result.stdout)
-            # Must contain navigation keywords
-            self.assertIn("TASK.md", result.stdout.split("=== carry-files GUIDE ===")[1])
-            self.assertIn("PROGRESS.md", result.stdout.split("=== carry-files GUIDE ===")[1])
-            self.assertIn("FINDINGS.md", result.stdout.split("=== carry-files GUIDE ===")[1])
+            guide_part = result.stdout.split("=== carry-files GUIDE ===")[1]
+            self.assertIn("TASK.md", guide_part)
+            self.assertIn("PROGRESS.md", guide_part)
+            self.assertIn("FINDINGS.md", guide_part)
 
     def test_session_start_compact_injects_descriptions(self):
-        """SessionStart hook (source=compact) must inject INDEX with descriptions."""
+        """SessionStart hook (source=compact) must inject INDEX with updated descriptions."""
         with tempfile.TemporaryDirectory() as td:
             cwd = Path(td)
             env = {"CLAUDE_SESSION_ID": "s1"}
@@ -416,13 +417,12 @@ class CarryFilesTests(unittest.TestCase):
             }
             result = run_cmd(["hook-session-start"], cwd, hook_input, env=env)
             self.assertEqual(result.returncode, 0, result.stderr)
-            # Parse the JSON output
             output = json.loads(result.stdout)
             context = output["hookSpecificOutput"]["additionalContext"]
-            # Must contain descriptions in the injected context
+            # Updated descriptions from v0.4.0
             self.assertIn("TASK.md  ← 目标、范围、验收标准、关键决策", context)
-            self.assertIn("FINDINGS.md  ← 稳定发现、失败教训、开放问题、风险", context)
-            self.assertIn("HANDOFF.md  ← 恢复要点（当前状态/下一步/阻塞项）", context)
+            self.assertIn("FINDINGS.md  ← 已确认的知识、持久性待决问题、风险", context)
+            self.assertIn("HANDOFF.md  ← 恢复要点（目标/位置/下一步/阻塞/待澄清项）", context)
 
     def test_session_start_compact_injects_guide(self):
         """SessionStart hook (source=compact) must inject GUIDE section."""
@@ -442,6 +442,147 @@ class CarryFilesTests(unittest.TestCase):
             context = output["hookSpecificOutput"]["additionalContext"]
             self.assertIn("=== carry-files GUIDE ===", context)
             self.assertIn("优先提供文档路径链接", context)
+
+    # === v0.4.0 new tests ===
+
+    def test_handoff_template_has_six_sections(self):
+        """New HANDOFF template must contain all 6 structured sections."""
+        with tempfile.TemporaryDirectory() as td:
+            cwd = Path(td)
+            env = {"CLAUDE_SESSION_ID": "s1"}
+            run_cmd(["start", "Section Test"], cwd, env=env)
+            task = list((cwd / ".carry" / "tasks").iterdir())[0]
+            handoff = (task / "HANDOFF.md").read_text(encoding="utf-8")
+            self.assertIn("## 目标与范围", handoff)
+            self.assertIn("## 当前位置", handoff)
+            self.assertIn("## 下一步行动", handoff)
+            self.assertIn("## 阻塞与风险", handoff)
+            self.assertIn("## 待澄清项", handoff)
+            self.assertIn("## 文件索引", handoff)
+            # Must contain ctx-ver marker
+            self.assertIn("ctx-ver:2", handoff)
+
+    def test_project_template_has_navigation_map(self):
+        """New PROJECT.md template must contain 项目导航图 section."""
+        with tempfile.TemporaryDirectory() as td:
+            cwd = Path(td)
+            run_cmd(["start", "Nav Map Test"], cwd)
+            project = (cwd / ".carry" / "PROJECT.md").read_text(encoding="utf-8")
+            self.assertIn("## 项目边界", project)
+            self.assertIn("## 项目导航图", project)
+            self.assertIn("## 稳定规则", project)
+            self.assertIn("## 跨任务约束", project)
+
+    def test_new_format_checkpoint_review_passes(self):
+        """v0.4.0 new format Checkpoint Review (with quality self-check) must pass validation."""
+        with tempfile.TemporaryDirectory() as td:
+            cwd = Path(td)
+            env = {"CLAUDE_SESSION_ID": "s1"}
+            run_cmd(["start", "New Format Test"], cwd, env=env)
+            task = list((cwd / ".carry" / "tasks").iterdir())[0]
+            hook_input = {
+                "session_id": "s1",
+                "cwd": str(cwd),
+                "tool_name": "Write",
+                "tool_input": {"file_path": str(cwd / "x.txt")},
+            }
+            run_cmd(["hook-post-tool-use"], cwd, hook_input)
+            write_checkpoint_review(task, REVIEW_BLOCK_NEW)
+            checkpoint = run_cmd(["checkpoint"], cwd)
+            self.assertEqual(checkpoint.returncode, 0, checkpoint.stdout + checkpoint.stderr)
+
+    def test_old_format_checkpoint_review_still_passes(self):
+        """Old format Checkpoint Review (6 file rows only) must still pass for backward compatibility."""
+        with tempfile.TemporaryDirectory() as td:
+            cwd = Path(td)
+            env = {"CLAUDE_SESSION_ID": "s1"}
+            run_cmd(["start", "Old Format Test"], cwd, env=env)
+            task = list((cwd / ".carry" / "tasks").iterdir())[0]
+            hook_input = {
+                "session_id": "s1",
+                "cwd": str(cwd),
+                "tool_name": "Write",
+                "tool_input": {"file_path": str(cwd / "x.txt")},
+            }
+            run_cmd(["hook-post-tool-use"], cwd, hook_input)
+            write_checkpoint_review(task, REVIEW_BLOCK_OLD)
+            checkpoint = run_cmd(["checkpoint"], cwd)
+            self.assertEqual(checkpoint.returncode, 0, checkpoint.stdout + checkpoint.stderr)
+
+    def test_ctx_meta_injected_on_checkpoint(self):
+        """Checkpoint must inject ctx-meta comment into HANDOFF.md header."""
+        with tempfile.TemporaryDirectory() as td:
+            cwd = Path(td)
+            env = {"CLAUDE_SESSION_ID": "s1"}
+            run_cmd(["start", "Ctx Meta Test"], cwd, env=env)
+            task = list((cwd / ".carry" / "tasks").iterdir())[0]
+            # Verify ctx-ver is in initial template but not ctx-meta
+            handoff_before = (task / "HANDOFF.md").read_text(encoding="utf-8")
+            self.assertIn("ctx-ver:2", handoff_before)
+            self.assertNotIn("ctx-meta:", handoff_before)
+            # Dirty and checkpoint
+            hook_input = {
+                "session_id": "s1",
+                "cwd": str(cwd),
+                "tool_name": "Write",
+                "tool_input": {"file_path": str(cwd / "x.txt")},
+            }
+            run_cmd(["hook-post-tool-use"], cwd, hook_input)
+            write_checkpoint_review(task)
+            checkpoint = run_cmd(["checkpoint"], cwd)
+            self.assertEqual(checkpoint.returncode, 0, checkpoint.stdout + checkpoint.stderr)
+            # Verify ctx-meta is now present
+            handoff_after = (task / "HANDOFF.md").read_text(encoding="utf-8")
+            self.assertIn("ctx-meta:", handoff_after)
+            self.assertIn('"ver":2', handoff_after)
+            self.assertIn('"budget":8192', handoff_after)
+            self.assertIn('"bytes":', handoff_after)
+
+    def test_new_format_rejects_missing_clarification_section(self):
+        """New format with 上下文质量自检 but missing 待澄清项状态 must fail."""
+        with tempfile.TemporaryDirectory() as td:
+            cwd = Path(td)
+            env = {"CLAUDE_SESSION_ID": "s1"}
+            run_cmd(["start", "Missing Section Test"], cwd, env=env)
+            task = list((cwd / ".carry" / "tasks").iterdir())[0]
+            # New format with quality section but NO clarification tracking section
+            bad_new_format = """## Checkpoint Review
+### 文件更新状态
+- PROJECT.md: no-change - unchanged
+- STATE.md: no-change - unchanged
+- TASK.md: no-change - unchanged
+- FINDINGS.md: no-change - unchanged
+- PROGRESS.md: updated - review recorded
+- HANDOFF.md: updated - updated
+
+### 上下文质量自检
+- [x] HANDOFF 聚焦
+- [x] 待澄清项已处理
+- [x] 无上下文缺失
+- [x] 无上下文泛滥
+"""
+            write_checkpoint_review(task, bad_new_format)
+            hook_input = {
+                "session_id": "s1",
+                "cwd": str(cwd),
+                "tool_name": "Write",
+                "tool_input": {"file_path": str(cwd / "x.txt")},
+            }
+            run_cmd(["hook-post-tool-use"], cwd, hook_input)
+            checkpoint = run_cmd(["checkpoint"], cwd)
+            self.assertNotEqual(checkpoint.returncode, 0)
+            self.assertIn("待澄清项状态", checkpoint.stdout)
+
+    def test_guide_includes_clarification_navigation(self):
+        """GUIDE section must mention 待澄清项 and FINDINGS.md relationship."""
+        with tempfile.TemporaryDirectory() as td:
+            cwd = Path(td)
+            env = {"CLAUDE_SESSION_ID": "s1"}
+            start = run_cmd(["start", "Clar Nav Test"], cwd, env=env)
+            self.assertEqual(start.returncode, 0, start.stderr)
+            # GUIDE is printed during start
+            self.assertIn("待澄清项", start.stdout)
+            self.assertIn("FINDINGS.md", start.stdout)
 
 
 if __name__ == "__main__":

@@ -58,7 +58,7 @@ After resume/compact, read files based on what you need:
 | Findings, failure lessons, risks | `FINDINGS.md` |
 | Current state, next step, blockers | `HANDOFF.md` (default injected) |
 
-Provide file path links when referencing carry-files content. Read the full file only when detail is required.
+Provide file path links when referencing carry-files content. Read the corresponding file when the user asks for detail or when resuming a complex task.
 
 ## Principles
 
@@ -103,11 +103,11 @@ Script validates before sealing. Missing entries or invalid statuses → checkpo
 
 | Scenario | Response |
 |----------|----------|
-| HANDOFF > 8192 bytes | Trim to ≤4KB target, re-run checkpoint |
-| Missing/invalid Checkpoint Review | Script rejects. All 6 files need `updated`/`no-change` + reason |
-| Stop blocked (dirty state) | 🔴 Run `/carry-checkpoint`, then stop again |
-| PreCompact blocked | 🔴 Run `/carry-checkpoint`, then compact. 2nd block = deadlock protection (auto-allow) |
-| `/clear` without checkpoint | Context lost. Cannot intercept. |
+| 🔴 HANDOFF > 8192 bytes | Trim to ≤4KB target, re-run checkpoint |
+| 🔴 Missing/invalid Checkpoint Review | Script rejects. All 6 files need `updated`/`no-change` + reason |
+| 🔴 Stop blocked (dirty state) | Run `/carry-checkpoint`, then stop again |
+| 🔴 PreCompact blocked | Run `/carry-checkpoint`, then compact. 2nd block = deadlock protection (auto-allow) |
+| 🔴 `/clear` without checkpoint | Context lost. Cannot intercept. |
 
 ## Anti-Patterns
 

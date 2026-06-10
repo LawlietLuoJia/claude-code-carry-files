@@ -1,6 +1,6 @@
 {
   "name": "carry-files",
-  "version": "0.2.1",
+  "version": "0.4.0",
   "description": "Lightweight explicit carry-over files for Claude Code long tasks, with manual resume, minimal handoff injection, and hook-enforced checkpoints.",
   "author": {
     "name": "lawliet"

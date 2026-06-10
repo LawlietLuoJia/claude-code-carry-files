@@ -117,7 +117,9 @@ class CarryFilesTests(unittest.TestCase):
             events = list((cwd / ".carry" / "tasks").glob("*/events.jsonl"))[0]
             self.assertEqual(events.read_text(), "")
             stop = run_cmd(["hook-pre-compact"], cwd, {"session_id": "s1", "cwd": str(cwd)})
-            self.assertIn("=== carry-files HANDOFF ===", stop.stdout)
+            # v0.3.0: PreCompact no longer injects HANDOFF (moved to SessionStart compact)
+            # Clean state → exit 0, no block decision
+            self.assertEqual(stop.returncode, 0)
             self.assertNotIn('"decision": "block"', stop.stdout)
 
     def test_handoff_limit_fails_checkpoint(self):
@@ -362,6 +364,84 @@ class CarryFilesTests(unittest.TestCase):
             # PreCompact should block (fresh cycle, no stale marker)
             pc2 = run_cmd(["hook-pre-compact"], cwd, {"session_id": "s1", "cwd": str(cwd)})
             self.assertEqual(pc2.returncode, 2, "New dirty cycle must block PreCompact")
+
+
+    def test_resume_index_contains_file_descriptions(self):
+        """INDEX section in resume output must include ← descriptions for each file."""
+        with tempfile.TemporaryDirectory() as td:
+            cwd = Path(td)
+            env = {"CLAUDE_SESSION_ID": "s1"}
+            start = run_cmd(["start", "Index Desc Test"], cwd, env=env)
+            self.assertEqual(start.returncode, 0, start.stderr)
+            # Extract task_id from first line of start output (e.g. "carry-files task created: 2026-06-10-index-desc-test")
+            task_id = start.stdout.strip().split("\n")[0].split(": ")[-1].strip()
+            result = run_cmd(["resume", task_id], cwd, env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            # Must contain the INDEX header
+            self.assertIn("=== carry-files INDEX ===", result.stdout)
+            # Must contain ← separator for each file
+            self.assertIn("TASK.md  ← 目标、范围、验收标准、关键决策", result.stdout)
+            self.assertIn("PROGRESS.md  ← 时间线工作记录、验证结果、Checkpoint Review", result.stdout)
+            self.assertIn("FINDINGS.md  ← 稳定发现、失败教训、开放问题、风险", result.stdout)
+            self.assertIn("HANDOFF.md  ← 恢复要点（当前状态/下一步/阻塞项）", result.stdout)
+
+    def test_resume_includes_guide_section(self):
+        """Resume output must include GUIDE section with navigation instructions."""
+        with tempfile.TemporaryDirectory() as td:
+            cwd = Path(td)
+            env = {"CLAUDE_SESSION_ID": "s1"}
+            start = run_cmd(["start", "Guide Test"], cwd, env=env)
+            self.assertEqual(start.returncode, 0, start.stderr)
+            task_id = start.stdout.strip().split("\n")[0].split(": ")[-1].strip()
+            result = run_cmd(["resume", task_id], cwd, env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            # Must contain GUIDE header
+            self.assertIn("=== carry-files GUIDE ===", result.stdout)
+            # Must contain navigation keywords
+            self.assertIn("TASK.md", result.stdout.split("=== carry-files GUIDE ===")[1])
+            self.assertIn("PROGRESS.md", result.stdout.split("=== carry-files GUIDE ===")[1])
+            self.assertIn("FINDINGS.md", result.stdout.split("=== carry-files GUIDE ===")[1])
+
+    def test_session_start_compact_injects_descriptions(self):
+        """SessionStart hook (source=compact) must inject INDEX with descriptions."""
+        with tempfile.TemporaryDirectory() as td:
+            cwd = Path(td)
+            env = {"CLAUDE_SESSION_ID": "s1"}
+            start = run_cmd(["start", "Compact Desc Test"], cwd, env=env)
+            self.assertEqual(start.returncode, 0, start.stderr)
+            hook_input = {
+                "source": "compact",
+                "session_id": "s1",
+                "cwd": str(cwd),
+            }
+            result = run_cmd(["hook-session-start"], cwd, hook_input, env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            # Parse the JSON output
+            output = json.loads(result.stdout)
+            context = output["hookSpecificOutput"]["additionalContext"]
+            # Must contain descriptions in the injected context
+            self.assertIn("TASK.md  ← 目标、范围、验收标准、关键决策", context)
+            self.assertIn("FINDINGS.md  ← 稳定发现、失败教训、开放问题、风险", context)
+            self.assertIn("HANDOFF.md  ← 恢复要点（当前状态/下一步/阻塞项）", context)
+
+    def test_session_start_compact_injects_guide(self):
+        """SessionStart hook (source=compact) must inject GUIDE section."""
+        with tempfile.TemporaryDirectory() as td:
+            cwd = Path(td)
+            env = {"CLAUDE_SESSION_ID": "s1"}
+            start = run_cmd(["start", "Compact Guide Test"], cwd, env=env)
+            self.assertEqual(start.returncode, 0, start.stderr)
+            hook_input = {
+                "source": "compact",
+                "session_id": "s1",
+                "cwd": str(cwd),
+            }
+            result = run_cmd(["hook-session-start"], cwd, hook_input, env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            output = json.loads(result.stdout)
+            context = output["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("=== carry-files GUIDE ===", context)
+            self.assertIn("优先提供文档路径链接", context)
 
 
 if __name__ == "__main__":

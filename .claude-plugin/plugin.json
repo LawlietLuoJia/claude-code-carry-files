@@ -20,7 +20,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 /Users/lawliet/.claude/plugins/marketplaces/carry-files/skills/carry-files/scripts/hook.py session-start"
+            "command": "python3 "${CLAUDE_PLUGIN_ROOT}/skills/carry-files/scripts/hook.py" session-start"
           }
         ]
       }
@@ -31,7 +31,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 /Users/lawliet/.claude/plugins/marketplaces/carry-files/skills/carry-files/scripts/hook.py post-tool-use"
+            "command": "python3 "${CLAUDE_PLUGIN_ROOT}/skills/carry-files/scripts/hook.py" post-tool-use"
           }
         ]
       }
@@ -41,7 +41,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 /Users/lawliet/.claude/plugins/marketplaces/carry-files/skills/carry-files/scripts/hook.py stop"
+            "command": "python3 "${CLAUDE_PLUGIN_ROOT}/skills/carry-files/scripts/hook.py" stop"
           }
         ]
       }
@@ -51,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 /Users/lawliet/.claude/plugins/marketplaces/carry-files/skills/carry-files/scripts/hook.py pre-compact"
+            "command": "python3 "${CLAUDE_PLUGIN_ROOT}/skills/carry-files/scripts/hook.py" pre-compact"
           }
         ]
       }

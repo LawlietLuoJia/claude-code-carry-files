@@ -82,7 +82,10 @@ Provide file path links when referencing carry-files content.
 
 ### Task-level (`.carry/tasks/<task-id>/`)
 
-- `TASK.md` - task goal, scope, acceptance criteria, key decisions, status.
+- `TASK.md` - task goal, scope, acceptance criteria, key decisions, status. Initial structure:
+  ```
+  ## Goal / ## Scope (in/out) / ## Acceptance Criteria (- [ ]) / ## Current Status / ## Key Decisions
+  ```
 - `PROGRESS.md` - timeline of work done, verification results, checkpoint reviews.
 - `FINDINGS.md` - confirmed knowledge, failure lessons, persistent open questions, risks.
 - `HANDOFF.md` - **only default injected context** on resume (<=8192 bytes, target <=4KB). 6 structured sections:
@@ -94,6 +97,13 @@ Provide file path links when referencing carry-files content.
   - `## 文件索引` — carry-system file navigation
 - `events.jsonl` - raw event log (file writes, important bash commands).
 - `receipt.json` - checkpoint seal with SHA256 file hashes and ctx-meta.
+
+### Scripts
+
+| File | Purpose |
+|------|---------|
+| `scripts/carry.py` | Core logic: commands, hooks, validation. Requires Python 3.10+. |
+| `scripts/hook.py` | Thin CLI wrapper mapping hook events to `carry.py` subcommands. |
 
 ## Checkpoint Review
 
@@ -123,6 +133,29 @@ Every `/carry-checkpoint` must produce a Checkpoint Review in `PROGRESS.md`:
 
 Script validates before sealing: `### 文件更新状态` requires all 6 files with valid status; `### 上下文质量自检` and `### 待澄清项状态` sections must exist. Old format (6 file rows only) is accepted for backward compatibility.
 
+### Checkpoint Review 示例
+
+```markdown
+## Checkpoint Review
+### 文件更新状态
+- PROJECT.md: no-change - project boundaries unchanged this session
+- STATE.md: no-change - no task state transitions
+- TASK.md: updated - added decision to use SQLite over JSON for event storage
+- FINDINGS.md: updated - confirmed `rsvg-convert` works on macOS; added to stable findings
+- PROGRESS.md: updated - checkpoint review recorded
+- HANDOFF.md: updated - next step changed to "implement event storage migration" (1847 bytes)
+
+### 上下文质量自检
+- [x] HANDOFF 聚焦：目标 <4KB，未包含过多细节
+- [x] 待澄清项已处理：[AMBIGUITY] storage format → 已解决（SQLite）
+- [x] 无上下文缺失：HANDOFF 包含了恢复工作所需的关键信息
+- [x] 无上下文泛滥：HANDOFF 不包含大量原始数据或可从其他文件恢复的细节
+
+### 待澄清项状态
+- [AMBIGUITY] 使用 SQLite 还是 JSON 存储事件 → 已解决（选择 SQLite，性能更好）
+- None.
+```
+
 ## Failure Modes
 
 | Scenario | Response |
@@ -132,6 +165,8 @@ Script validates before sealing: `### 文件更新状态` requires all 6 files w
 | 🔴 Stop blocked (dirty state) | Run `/carry-checkpoint`, then stop again |
 | 🔴 PreCompact blocked | Run `/carry-checkpoint`, then compact. 2nd block = deadlock protection (auto-allow) |
 | 🔴 `/clear` without checkpoint | Context lost. Cannot intercept. |
+| 🔴 Python < 3.10 | Script uses `X \| None` syntax. Requires Python 3.10+. If unavailable, hooks fail silently (no recording, no blocking). |
+| 🔴 Multiple sessions on same task | `.active_task` is a single-value file. Last `/carry-resume` wins. Each session records independently; last checkpoint seal overwrites previous. |
 
 ## Anti-Patterns
 

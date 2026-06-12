@@ -388,7 +388,7 @@ class CarryFilesTests(unittest.TestCase):
             self.assertIn("HANDOFF.md  ← 恢复要点（目标/位置/下一步/阻塞/待澄清项）", result.stdout)
 
     def test_resume_includes_guide_section(self):
-        """Resume output must include GUIDE section with navigation instructions."""
+        """Resume output must include CONTEXT PROTOCOL with navigation instructions."""
         with tempfile.TemporaryDirectory() as td:
             cwd = Path(td)
             env = {"CLAUDE_SESSION_ID": "s1"}
@@ -397,11 +397,13 @@ class CarryFilesTests(unittest.TestCase):
             task_id = start.stdout.strip().split("\n")[0].split(": ")[-1].strip()
             result = run_cmd(["resume", task_id], cwd, env=env)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("=== carry-files GUIDE ===", result.stdout)
-            guide_part = result.stdout.split("=== carry-files GUIDE ===")[1]
+            self.assertIn("=== carry-files CONTEXT PROTOCOL ===", result.stdout)
+            guide_part = result.stdout.split("=== carry-files CONTEXT PROTOCOL ===")[1]
             self.assertIn("TASK.md", guide_part)
             self.assertIn("PROGRESS.md", guide_part)
             self.assertIn("FINDINGS.md", guide_part)
+            self.assertIn("MUST", guide_part)
+            self.assertIn("DO NOT", guide_part)
 
     def test_session_start_compact_injects_descriptions(self):
         """SessionStart hook (source=compact) must inject INDEX with updated descriptions."""
@@ -425,7 +427,7 @@ class CarryFilesTests(unittest.TestCase):
             self.assertIn("HANDOFF.md  ← 恢复要点（目标/位置/下一步/阻塞/待澄清项）", context)
 
     def test_session_start_compact_injects_guide(self):
-        """SessionStart hook (source=compact) must inject GUIDE section."""
+        """SessionStart hook (source=compact) must inject CONTEXT PROTOCOL."""
         with tempfile.TemporaryDirectory() as td:
             cwd = Path(td)
             env = {"CLAUDE_SESSION_ID": "s1"}
@@ -440,8 +442,8 @@ class CarryFilesTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             output = json.loads(result.stdout)
             context = output["hookSpecificOutput"]["additionalContext"]
-            self.assertIn("=== carry-files GUIDE ===", context)
-            self.assertIn("优先提供文档路径链接", context)
+            self.assertIn("=== carry-files CONTEXT PROTOCOL ===", context)
+            self.assertIn("DO NOT", context)
 
     # === v0.4.0 new tests ===
 

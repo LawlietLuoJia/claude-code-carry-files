@@ -23,7 +23,7 @@ hooks:
         - type: command
           command: "python3 \"${CLAUDE_SKILL_DIR}/scripts/hook.py\" pre-compact"
 metadata:
-  version: "0.4.1"
+  version: "0.4.2"
 ---
 
 # carry-files

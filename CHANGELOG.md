@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.4.2] - 2026-06-12
+
+### Behavioral Optimization
+
+Based on comprehensive behavioral testing (3 independent subagent tests + static analysis), identified and addressed the weakest link in HANDOFF's document guidance mechanism.
+
+### Changed
+- **HANDOFF 文件索引 `(已更新)` 标记约定**: checkpoint 时更新的文件在索引中追加 `(已更新)` 标签，让恢复者优先读取有新内容的文件（解决隐式需求不可靠问题）
+- **PROGRESS.md 长任务精简提示**: 模板增加注释提醒 checkpoint 时精简旧记录，防止长任务膨胀
+
+## [0.4.1] - 2026-06-12
+
+### SKILL.md Quality Optimization (darwin-skill 87.6→89.6)
+
+### Changed
+- Added Checkpoint Review filled example and TASK.md template skeleton (dim8)
+- Added Python 3.10+ and multi-session failure modes (dim3)
+- Added scripts directory listing with Python dependency (dim6)
+
 ## [0.4.0] - 2026-06-11
 
 ### Context Engineering Architecture Merge

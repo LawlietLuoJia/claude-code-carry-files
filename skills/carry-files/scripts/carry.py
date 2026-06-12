@@ -176,6 +176,8 @@ def write_task_templates(carry: Path, task_id: str, title: str) -> None:
 """,
         "PROGRESS.md": f"""# Progress
 
+<!-- 长任务提示：checkpoint时精简旧的详细记录，只保留结论和验证结果 -->
+
 ## {created}
 - Task created and attached pending the first hook event.
 """,
@@ -210,6 +212,7 @@ def write_task_templates(carry: Path, task_id: str, title: str) -> None:
 - None.
 
 ## 文件索引
+<!-- checkpoint时：更新的文件追加 (已更新) 标记，让恢复者优先读取有新内容的文件 -->
 - TASK.md — 核心（任务定义与验收标准）
 - FINDINGS.md — 按需（已确认的知识与持久性待决问题）
 - PROGRESS.md — 回溯时（完整时间线与 checkpoint 记录）

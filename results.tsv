@@ -4,3 +4,7 @@ timestamp	commit	skill	old_score	new_score	status	dimension	note	eval_mode
 2026-06-10T10:30	55c546a	carry-files	72.1	78.5	keep	dim3/4/5/8	GUIDE注入carry.py+🔴补全failure modes+dim5措辞收紧	dry_run
 2026-06-10T11:00	e7b8663	carry-files	77.0	82.9	keep	dim8/5/1/4/9	add pause/status+task-id lookup+HANDOFF trim priority+trigger words	dry_run
 2026-06-10T11:15	bda4a90	carry-files	82.9	81.8	revert	dim8/5	TASK.md template+compact/resume clarification引入inject矛盾	dry_run
+2026-06-12T15:00	db3f814	carry-files	-	87.6	baseline	-	9维基线评估v0.4.1（子agent独立评分）	dry_run
+2026-06-12T15:10	9fdee7d	carry-files	87.6	88.8	keep	dim8	Checkpoint Review完整示例+TASK.md模板骨架	dry_run
+2026-06-12T15:20	62666b5	carry-files	88.8	89.2	keep	dim3	Python 3.10+和并发session失败模式	dry_run
+2026-06-12T15:30	a4872c5	carry-files	89.2	89.6	keep	dim6	scripts目录清单+Python依赖说明	dry_run

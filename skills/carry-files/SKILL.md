@@ -86,7 +86,7 @@ Provide file path links when referencing carry-files content.
   ```
   ## Goal / ## Scope (in/out) / ## Acceptance Criteria (- [ ]) / ## Current Status / ## Key Decisions
   ```
-- `PROGRESS.md` - timeline of work done, verification results, checkpoint reviews.
+- `PROGRESS.md` - timeline of work done, verification results, checkpoint reviews. Trim old details during checkpoint; keep only conclusions and verification results.
 - `FINDINGS.md` - confirmed knowledge, failure lessons, persistent open questions, risks.
 - `HANDOFF.md` - **only default injected context** on resume (<=8192 bytes, target <=4KB). 6 structured sections:
   - `## 目标与范围` — stable task essence, rarely changes
@@ -94,7 +94,7 @@ Provide file path links when referencing carry-files content.
   - `## 下一步行动` — concrete actionable next step
   - `## 阻塞与风险` — known blockers and risks
   - `## 待澄清项` — urgent blocking issues [AMBIGUITY]/[MISSING]/[CONFLICT] (short-lived; escalate persistent ones to FINDINGS.md)
-  - `## 文件索引` — carry-system file navigation
+  - `## 文件索引` — carry-system file navigation. Files updated since last checkpoint should be tagged `(已更新)` to signal fresh content.
 - `events.jsonl` - raw event log (file writes, important bash commands).
 - `receipt.json` - checkpoint seal with SHA256 file hashes and ctx-meta.
 

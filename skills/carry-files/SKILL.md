@@ -98,6 +98,13 @@ Provide file path links when referencing carry-files content.
 - `events.jsonl` - raw event log (file writes, important bash commands).
 - `receipt.json` - checkpoint seal with SHA256 file hashes and ctx-meta.
 
+### Scripts
+
+| File | Purpose |
+|------|---------|
+| `scripts/carry.py` | Core logic: commands, hooks, validation. Requires Python 3.10+. |
+| `scripts/hook.py` | Thin CLI wrapper mapping hook events to `carry.py` subcommands. |
+
 ## Checkpoint Review
 
 Every `/carry-checkpoint` must produce a Checkpoint Review in `PROGRESS.md`:

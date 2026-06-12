@@ -158,6 +158,8 @@ Script validates before sealing: `### 文件更新状态` requires all 6 files w
 | 🔴 Stop blocked (dirty state) | Run `/carry-checkpoint`, then stop again |
 | 🔴 PreCompact blocked | Run `/carry-checkpoint`, then compact. 2nd block = deadlock protection (auto-allow) |
 | 🔴 `/clear` without checkpoint | Context lost. Cannot intercept. |
+| 🔴 Python < 3.10 | Script uses `X \| None` syntax. Requires Python 3.10+. If unavailable, hooks fail silently (no recording, no blocking). |
+| 🔴 Multiple sessions on same task | `.active_task` is a single-value file. Last `/carry-resume` wins. Each session records independently; last checkpoint seal overwrites previous. |
 
 ## Anti-Patterns
 
